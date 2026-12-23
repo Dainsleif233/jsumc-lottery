@@ -1,0 +1,115 @@
+name: 抽奖
+
+# 手动触发：仓库页面 → Actions → 抽奖 → Run workflow →
+# 填写「奖品」和「抽奖人」两个输入框，点绿色按钮开奖。
+on:
+  workflow_dispatch:
+    inputs:
+      prizes:
+        description: '奖品（格式：奖品名*数量，多条用逗号分隔，例如：一等奖*1, 二等奖*2）'
+        required: true
+        type: string
+      participants:
+        description: '抽奖人（逗号/空格/换行分隔；也可填 @participants.txt 读取仓库里的名单）'
+        required: true
+        type: string
+      title:
+        description: '活动名称（显示在结果标题上）'
+        required: false
+        default: '抽奖结果'
+        type: string
+      seed:
+        description: '随机种子（可选。填了则同样的输入必然得到同样的结果，便于复盘）'
+        required: false
+        default: ''
+        type: string
+      commit_result:
+        description: '是否把结果提交回仓库 results/ 目录'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+# 同一分支上的开奖串行执行，避免两次开奖互相覆盖 results/
+concurrency:
+  group: lottery-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  draw:
+    name: 开奖
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: 校验输入
+        env:
+          PRIZES_INPUT: ${{ inputs.prizes }}
+          PARTICIPANTS_INPUT: ${{ inputs.participants }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PRIZES_INPUT//[[:space:]]/}" ]; then
+            echo "::error title=缺少奖品::「奖品」输入框是空的，请填写例如：一等奖*1, 二等奖*2"
+            exit 1
+          fi
+          if [ -z "${PARTICIPANTS_INPUT//[[:space:]]/}" ]; then
+            echo "::error title=缺少抽奖人::「抽奖人」输入框是空的，请填写参与者名单，例如：张三, 李四, 王五"
+            exit 1
+          fi
+
+      - name: 开奖
+        id: lottery
+        env:
+          PRIZES_INPUT: ${{ inputs.prizes }}
+          PARTICIPANTS_INPUT: ${{ inputs.participants }}
+          LOTTERY_TITLE: ${{ inputs.title }}
+          LOTTERY_SEED: ${{ inputs.seed }}
+          PYTHONIOENCODING: utf-8
+        run: python lottery.py --out-dir results
+
+      - name: 上传结果文件
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lottery-${{ github.run_number }}
+          path: results/
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: 提交结果回仓库
+        env:
+          # 布尔输入在 shell 里统一是 'true'/'false' 字符串，比较最稳
+          COMMIT_RESULT: ${{ inputs.commit_result }}
+        run: |
+          set -euo pipefail
+          if [ "${COMMIT_RESULT,,}" != "true" ]; then
+            echo "已选择不提交结果，跳过"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add results
+          if git diff --cached --quiet; then
+            echo "results/ 无变化，跳过提交"
+            exit 0
+          fi
+          git commit -m "chore(results): 抽奖结果 run #${{ github.run_number }}"
+          git push
+
+      - name: 失败说明
+        if: failure()
+        run: |
+          {
+            echo "### ❌ 开奖失败"
+            echo ""
+            echo "详见上方步骤日志。常见原因：奖品总份数超过参与者人数，或输入格式不对。"
+          } >> "$GITHUB_STEP_SUMMARY"
