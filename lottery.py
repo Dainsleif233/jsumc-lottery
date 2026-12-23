@@ -400,9 +400,8 @@ def to_markdown(result: LotteryResult, *, include_details: bool = True) -> str:
         lines.append(f"- 输入摘要 SHA-256：`{result.inputs_digest}`")
         lines.append(f"- 随机种子：{seed_text}")
         lines.append("- 算法：逐个奖品从剩余名单中等概率抽取（每人最多中一次）")
-        lines.append(
-            f"- 参与者（{len(result.participants)}）：{"、".join(result.participants)}"
-        )
+        roster = "、".join(result.participants)
+        lines.append(f"- 参与者（{len(result.participants)}）：{roster}")
         lines.append("")
         lines.append("</details>")
     lines.append("")
