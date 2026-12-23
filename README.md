@@ -104,6 +104,7 @@ JSON 里的 `inputs_digest` 是「奖品 + 名单 + 种子」的 SHA-256。开�
 ```
 lottery.py                     抽奖主程序（标准库，零依赖）
 tests/test_lottery.py          单元测试
+tests/test_compat.py           语法兼容性检查（源码须能被 3.9 解析）
 participants.txt               名单模板（一行一个名字）
 .github/workflows/lottery.yml  手动触发的开奖流程
 .github/workflows/test.yml     push/PR 时跑单元测试
@@ -115,3 +116,7 @@ results/                       历次开奖结果归档
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+CI 会在 push / PR 时对 Python 3.10 与 3.13 各跑一遍（`.github/workflows/test.yml`）。
+另外 `tests/test_compat.py` 用 `ast.parse(..., feature_version=(3, 9))` 保证源码不会
+误用更新的语法——例如 f-string 里嵌同类引号，这种写法 3.12 能过、3.11 及以下会 SyntaxError。
