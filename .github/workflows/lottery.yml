@@ -44,10 +44,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: 检出仓库
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: 准备 Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.x'
 
@@ -78,7 +78,7 @@ jobs:
 
       - name: 上传结果文件
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lottery-${{ github.run_number }}
           path: results/
@@ -111,5 +111,9 @@ jobs:
           {
             echo "### ❌ 开奖失败"
             echo ""
-            echo "详见上方步骤日志。常见原因：奖品总份数超过参与者人数，或输入格式不对。"
+            echo "详见上方「开奖」步骤的日志。常见原因："
+            echo ""
+            echo "- 「奖品」或「抽奖人」输入框是空的；"
+            echo "- 奖品写成了「一等奖 1 个」这种带多余文字的形式（正确写法：`一等奖*1`）；"
+            echo "- 奖品份数写了 0 或非数字。"
           } >> "$GITHUB_STEP_SUMMARY"

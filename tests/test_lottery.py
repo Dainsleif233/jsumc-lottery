@@ -140,9 +140,40 @@ class DrawTest(unittest.TestCase):
         # 8 个中奖位全同的概率极低，这里只做冒烟检查
         self.assertEqual(len(a.winners), len(b.winners))
 
-    def test_prize_overflow_raises(self) -> None:
-        with self.assertRaises(LotteryInputError):
-            lottery.draw(lottery.parse_prizes("大奖*3"), ["甲", "乙"])
+    def test_prize_overflow_rotates_rounds(self) -> None:
+        """奖品比人多时不再报错：一轮发不完就整份名单放回，开始下一轮。"""
+        result = lottery.draw(lottery.parse_prizes("大奖*3"), ["甲", "乙"], seed="s")
+        self.assertEqual(len(result.records), 3)
+        self.assertEqual(result.rounds, 2)
+        self.assertEqual(set(result.winners), {"甲", "乙"})
+        # 第一轮两人各中一次，第二轮由其中一人再中一次
+        self.assertEqual(result.win_counts["甲"] + result.win_counts["乙"], 3)
+        self.assertEqual(result.max_wins, 2)
+
+    def test_many_more_prizes_than_people(self) -> None:
+        result = lottery.draw(
+            lottery.parse_prizes("奖*7"), ["qwe", "zxc", "abc", "kskbl"], seed="114514"
+        )
+        self.assertEqual(len(result.records), 7)
+        self.assertEqual(result.rounds, 2)
+        self.assertEqual(len(result.multi_winners), 3)
+        self.assertEqual(sum(result.win_counts.values()), 7)
+
+    def test_rounds_property(self) -> None:
+        prizes = lottery.parse_prizes("奖*1")
+        self.assertEqual(lottery.draw(prizes, ["a", "b", "c"], seed="s").rounds, 1)
+        self.assertEqual(lottery.draw(lottery.parse_prizes("奖*3"), ["a"], seed="s").rounds, 3)
+        self.assertEqual(lottery.draw(lottery.parse_prizes("奖*10"), ["a", "b"], seed="s").rounds, 5)
+
+    def test_within_round_nobody_wins_twice(self) -> None:
+        """同一轮内不允许重复中奖——这是公平性的核心保证。"""
+        names = [f"p{i}" for i in range(5)]
+        prizes = lottery.parse_prizes("奖*12")  # 2 轮 + 余 2
+        result = lottery.draw(prizes, names, seed="round-check")
+        first_round = [r.winner for r in result.records[:5]]
+        self.assertEqual(len(set(first_round)), 5, f"第一轮有人重复中奖：{first_round}")
+        second_round = [r.winner for r in result.records[5:10]]
+        self.assertEqual(len(set(second_round)), 5, f"第二轮有人重复中奖：{second_round}")
 
     def test_exact_fit_leaves_no_loser(self) -> None:
         result = lottery.draw(lottery.parse_prizes("奖*2"), ["甲", "乙"], seed="s")

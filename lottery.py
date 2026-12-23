@@ -34,7 +34,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 CST = timezone(timedelta(hours=8), "UTC+8")
 
@@ -265,6 +265,30 @@ class LotteryResult:
             return "操作系统熵源（secrets.SystemRandom，不可预测）"
         return f"固定种子「{self.seed}」（random.Random，可复现）"
 
+    @property
+    def rounds(self) -> int:
+        """需要几轮才发完：奖品份数多于参与者人数时会大于 1。"""
+        if not self.participants:
+            return 0
+        return -(-self.total_prize_count // len(self.participants))
+
+    @property
+    def win_counts(self) -> dict[str, int]:
+        """参与者 -> 中奖次数（按首次出现顺序）。"""
+        counts = dict.fromkeys(self.participants, 0)
+        for record in self.records:
+            counts[record.winner] = counts.get(record.winner, 0) + 1
+        return counts
+
+    @property
+    def multi_winners(self) -> list[str]:
+        """中了不止一次的人；只有轮次 > 1 时才可能非空。"""
+        return [name for name, hits in self.win_counts.items() if hits > 1]
+
+    @property
+    def max_wins(self) -> int:
+        return max(self.win_counts.values(), default=0)
+
     def to_dict(self) -> dict:
         return {
             "version": __version__,
@@ -274,6 +298,7 @@ class LotteryResult:
             "rng": self.rng_description,
             "inputs_digest": self.inputs_digest,
             "duplicates_removed": self.duplicates_removed,
+            "rounds": self.rounds,
             "prizes": [{"name": p.name, "count": p.count} for p in self.prizes],
             "participants": list(self.participants),
             "records": [
@@ -282,6 +307,8 @@ class LotteryResult:
             ],
             "winners": self.winners,
             "losers": self.losers,
+            "win_counts": {name: hits for name, hits in self.win_counts.items() if hits},
+            "multi_winners": self.multi_winners,
         }
 
 
@@ -314,24 +341,27 @@ def draw(
     now: Optional[datetime] = None,
     duplicates_removed: int = 0,
 ) -> LotteryResult:
-    """执行抽奖：逐个奖品从剩余名单里等概率抽人，每人最多中一次。"""
+    """执行抽奖：按轮次从名单里等概率无放回抽取。
+
+    「轮」是保证公平的单位：同一轮内每个人最多中一次，这一轮的人抽完了还有奖品没发，
+    就把全部参与者重新放回池子开始下一轮。于是：
+
+    * 奖品份数 <= 参与者人数（最常见的情况）：只有一轮，就是纯粹的每人最多中一个奖；
+    * 奖品份数 > 参与者人数：自动轮转，一轮发不完就再来一轮，不会因为份数多就开不了奖。
+    """
     if not prizes:
         raise LotteryInputError("没有奖品，无法开奖。")
     if not participants:
         raise LotteryInputError("没有参与者，无法开奖。")
 
-    total = sum(prize.count for prize in prizes)
-    if total > len(participants):
-        raise LotteryInputError(
-            f"奖品共 {total} 份，超过参与者 {len(participants)} 人。"
-            "每人最多中一个奖，请增加参与者或减少奖品份数。"
-        )
-
     rng = _make_rng(seed)
-    pool = list(participants)
+    pool: list[str] = []
     records: list[DrawRecord] = []
     for prize in prizes:
         for _ in range(prize.count):
+            if not pool:
+                # 本轮的人抽完了还没发完奖品：整份名单重新放回，开始下一轮
+                pool = list(participants)
             winner = pool.pop(rng.randrange(len(pool)))
             records.append(
                 DrawRecord(index=len(records) + 1, prize=prize.name, winner=winner)
@@ -378,18 +408,37 @@ def to_markdown(result: LotteryResult, *, include_details: bool = True) -> str:
         f"- **奖品**：{result.total_prize_count} 份（{len(result.prizes)} 种）"
     )
     lines.append(f"- **未中奖**：{len(result.losers)} 人")
+    if result.rounds > 1:
+        lines.append(
+            f"- **轮次**：{result.rounds} 轮"
+            f"（奖品比人多，一轮发不完，已按轮次放回继续，"
+            f"每人最多中 {result.max_wins} 次）"
+        )
     lines.append(f"- **随机方式**：{result.rng_description}")
     if result.duplicates_removed:
         lines.append(
             f"- **去重**：输入中有 {result.duplicates_removed} 个重复名字已合并"
         )
     lines.append("")
-    lines.append("| # | 奖品 | 获奖者 |")
-    lines.append("|--:|:--|:--|")
-    for record in result.records:
-        lines.append(
-            f"| {record.index} | {_md_cell(record.prize)} | **{_md_cell(record.winner)}** |"
-        )
+    if result.rounds > 1:
+        # 有人会重复中奖，标出「这是他第几次中」，方便核对
+        lines.append("| # | 奖品 | 获奖者 | 累计中奖 |")
+        lines.append("|--:|:--|:--|--:|")
+        tally: dict[str, int] = {}
+        for record in result.records:
+            tally[record.winner] = tally.get(record.winner, 0) + 1
+            lines.append(
+                f"| {record.index} | {_md_cell(record.prize)} "
+                f"| **{_md_cell(record.winner)}** | 第 {tally[record.winner]} 次 |"
+            )
+    else:
+        lines.append("| # | 奖品 | 获奖者 |")
+        lines.append("|--:|:--|:--|")
+        for record in result.records:
+            lines.append(
+                f"| {record.index} | {_md_cell(record.prize)} "
+                f"| **{_md_cell(record.winner)}** |"
+            )
 
     if include_details:
         seed_text = result.seed if result.seed else "（未指定，使用系统熵源）"
@@ -399,7 +448,10 @@ def to_markdown(result: LotteryResult, *, include_details: bool = True) -> str:
         lines.append("")
         lines.append(f"- 输入摘要 SHA-256：`{result.inputs_digest}`")
         lines.append(f"- 随机种子：{seed_text}")
-        lines.append("- 算法：逐个奖品从剩余名单中等概率抽取（每人最多中一次）")
+        lines.append(
+            "- 算法：逐份等概率无放回抽取；一轮内每人最多中一次，"
+            "奖品比人多时整份名单放回开始下一轮"
+        )
         roster = "、".join(result.participants)
         lines.append(f"- 参与者（{len(result.participants)}）：{roster}")
         lines.append("")
@@ -416,13 +468,25 @@ def to_text(result: LotteryResult) -> str:
         f"🎉 {result.title}",
         sep,
         f"开奖时间：{format_time(result.created_at)}",
-        f"参与者：{len(result.participants)} 人 | 奖品：{result.total_prize_count} 份 | 未中奖：{len(result.losers)} 人",
+        f"参与者：{len(result.participants)} 人 | 奖品：{result.total_prize_count} 份"
+        f" | 未中奖：{len(result.losers)} 人",
         f"随机方式：{result.rng_description}",
-        "-" * 58,
     ]
-    for record in result.records:
+    if result.rounds > 1:
         lines.append(
-            f"{record.index:>3}. {_pad(record.prize, prize_width)}  →  {record.winner}"
+            f"轮次：{result.rounds} 轮（奖品比人多，一轮发不完按轮次放回，"
+            f"每人最多中 {result.max_wins} 次）"
+        )
+    lines.append("-" * 58)
+    tally: dict[str, int] = {}
+    for record in result.records:
+        tally[record.winner] = tally.get(record.winner, 0) + 1
+        suffix = ""
+        if result.rounds > 1:
+            suffix = f"  (第 {tally[record.winner]} 次)"
+        lines.append(
+            f"{record.index:>3}. {_pad(record.prize, prize_width)}"
+            f"  →  {record.winner}{suffix}"
         )
     lines.append("-" * 58)
     lines.append(f"输入摘要 SHA-256：{result.inputs_digest}")
