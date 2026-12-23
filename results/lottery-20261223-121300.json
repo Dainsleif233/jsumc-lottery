@@ -1,0 +1,75 @@
+{
+  "version": "1.0.0",
+  "title": "端到端验证",
+  "created_at": "2026-12-23T12:13:00.102682+08:00",
+  "seed": "verify-2026",
+  "rng": "固定种子「verify-2026」（random.Random，可复现）",
+  "inputs_digest": "ccdf94eea067156ca8b3acb823c0f3791d50e9b8f5ccd9a03afb4604716eece7",
+  "duplicates_removed": 0,
+  "prizes": [
+    {
+      "name": "一等奖",
+      "count": 1
+    },
+    {
+      "name": "二等奖",
+      "count": 2
+    },
+    {
+      "name": "三等奖",
+      "count": 3
+    }
+  ],
+  "participants": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "钱七",
+    "孙八",
+    "周九"
+  ],
+  "records": [
+    {
+      "index": 1,
+      "prize": "一等奖",
+      "winner": "周九"
+    },
+    {
+      "index": 2,
+      "prize": "二等奖",
+      "winner": "孙八"
+    },
+    {
+      "index": 3,
+      "prize": "二等奖",
+      "winner": "钱七"
+    },
+    {
+      "index": 4,
+      "prize": "三等奖",
+      "winner": "赵六"
+    },
+    {
+      "index": 5,
+      "prize": "三等奖",
+      "winner": "王五"
+    },
+    {
+      "index": 6,
+      "prize": "三等奖",
+      "winner": "张三"
+    }
+  ],
+  "winners": [
+    "周九",
+    "孙八",
+    "钱七",
+    "赵六",
+    "王五",
+    "张三"
+  ],
+  "losers": [
+    "李四"
+  ]
+}
