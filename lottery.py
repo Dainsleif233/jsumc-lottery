@@ -2,6 +2,7 @@
 """jsumc-lottery：由 webhook 触发，结果以 Markdown 打印到标准输出（工作流回帖到工单）。
 
 环境变量:
+  TITLE_INPUT         结果标题，取工单标题（可选，默认「抽奖结果」）
   PRIZES_INPUT        奖品，"奖A*1\n奖B*2"
   PARTICIPANTS_INPUT  抽奖人，逗号/空格/换行分隔
   RUN_URL             Actions 运行链接（可选）
@@ -62,12 +63,12 @@ def draw(prizes, people, seed):
     return [(slot, pool.pop(rng.randrange(len(pool)))) for slot in slots]
 
 
-def report(records, prizes, people, seed):
+def report(records, prizes, people, seed, title="抽奖结果"):
     """拼成回帖用的 Markdown。"""
     total = sum(count for _, count in prizes)
     dropped = total - len(records)
 
-    lines = ["## 🎉 抽奖结果", "", "| # | 奖品 | 获奖者 |", "|--:|:--|:--|"]
+    lines = ["## 🎉 " + title, "", "| # | 奖品 | 获奖者 |", "|--:|:--|:--|"]
     for i, (prize, winner) in enumerate(records, 1):
         lines.append("| %d | %s | **%s** |" % (i, prize, winner))
     lines.append("")
@@ -101,8 +102,9 @@ def main():
         print("::error::" + str(exc), file=sys.stderr)
         return 2
 
+    title = os.environ.get("TITLE_INPUT", "").strip() or "抽奖结果"
     seed = os.environ.get("SEED_INPUT") or secrets.token_hex(8)
-    md = report(draw(prizes, people, seed), prizes, people, seed)
+    md = report(draw(prizes, people, seed), prizes, people, seed, title)
     print(md)
 
     summary = os.environ.get("GITHUB_STEP_SUMMARY")

@@ -3,7 +3,7 @@ name: 抽奖
 # 只由 webhook 触发（Gitea 关单 → EdgeOne → 这里）：
 # POST /repos/Dainsleif233/jsumc-lottery/dispatches
 #   {"event_type": "lottery",
-#    "client_payload": {"issue": 12, "prizes": "奖A*1\n奖B*2", "participants": "张三 李四"}}
+#    "client_payload": {"issue": 12, "title": "工单标题", "prizes": "奖A*1\n奖B*2", "participants": "张三 李四"}}
 on:
   repository_dispatch:
     types: [lottery]
@@ -23,6 +23,7 @@ jobs:
 
       - name: 开奖
         env:
+          TITLE_INPUT: ${{ github.event.client_payload.title }}
           PRIZES_INPUT: ${{ github.event.client_payload.prizes }}
           PARTICIPANTS_INPUT: ${{ github.event.client_payload.participants }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -45,5 +46,5 @@ jobs:
             -H "Authorization: token $GITEA_TOKEN" \
             -H "Content-Type: application/json" \
             -d @payload.json \
-            "https://git.jsumc.fun/api/v1/repos/JSUMC/Lotter/issues/$ISSUE/comments")
+            "https://git.jsumc.fun/api/v1/repos/JSUMC/Lottery/issues/$ISSUE/comments")
           [ "$code" = "201" ] || { echo "::error::回帖失败 HTTP $code"; cat reply.json; exit 1; }
